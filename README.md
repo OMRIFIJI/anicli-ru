@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/e498ea62-478f-4bc0-b496-847f985f3220
 К лучшему это или к худшему, но cli графика была полностью написана с нуля, без использования фреймворков.
 В будущем постараюсь добавить функционала и вынести в отдельный модуль, доступный для всех.
 
-Ищет аниме через [yummyanime](https://yummy-anime.ru/) и [animego](https://animego.org/), воспроизводит видео через mpv. 
+Ищет аниме через YummyAnime, AnimeGo, AniLib и публичный API AniLibria, воспроизводит видео через mpv.
 Прямые ссылки на видео для mpv запрашиваются у встроенных в сайт плееров.
 Ссылки на видео группируются по озвучке и качеству видео, 
 в каждой группе выбирается видео плеера высшего приоритета.
@@ -67,15 +67,16 @@ quality = 1080
 autoSync = true
 
 [Providers.domainMap]
-animego = 'animego.one'
-yummyanime = 'yummy-anime.ru'
-anilib = 'api2.mangalib.me'
+animego = 'animego.me'
+yummyanime = 'old.yummyani.me'
+anilib = 'api.cdnlibs.org'
+anilibria = 'anilibria.top/api/v1'
 
 [Players]
 syncInterval = '3d'
 domains = [
   'sovetromantica.com',
-  'kodik.info',
+  'kodikplayer.com',
   'vk.com',
   'aniboom.one',
   'alloha.yani.tv',

@@ -7,15 +7,16 @@ import (
 )
 
 func GetProviders() []string {
-	return []string{"animego", "yummyanime", "anilib"}
+	return []string{"animego", "yummyanime", "anilib", "anilibria"}
 }
 
 // Задаёт приоритет источников.
 // При удалении дубликатов, если число эпизодов совпадает, остается структура источника высшего приоритета.
 func getPriorityMap() map[string]int {
 	return map[string]int{
-		"yummyanime": 2, // Высокий приоритет
-		"animego":    1,
+		"yummyanime": 3, // Высокий приоритет
+		"animego":    2,
+		"anilibria":  1,
 		"anilib":     0, // Низкий приоритет
 	}
 }

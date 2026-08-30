@@ -79,7 +79,11 @@ func (ap *AnimePlayer) updateLink() error {
 }
 
 func (ap *AnimePlayer) startMpvWrapped(ctx context.Context) error {
-	videoTitle := animefmt.VideoTitle(ap.anime.EpCtx.Cur, ap.player.ResolvedDub, ap.anime.Title)
+	episodeNumber := ap.anime.EpCtx.Cur
+	videoTitle := animefmt.VideoTitle(episodeNumber, ap.player.ResolvedDub, ap.anime.Title)
+	if number := ap.anime.EpCtx.Eps[episodeNumber].Number; number != "" {
+		videoTitle = animefmt.VideoTitleString(number, ap.player.ResolvedDub, ap.anime.Title)
+	}
 	err := ap.player.StartMpv(videoTitle, ctx)
 	return err
 }

@@ -57,7 +57,9 @@ func selectAnime(animes []models.Anime, api *animeapi.API) (*models.Anime, bool,
 		return nil, false, err
 	}
 
-	api.SetAllEmbedLinks(&animes[cur])
+	if err := api.SetAllEmbedLinks(&animes[cur]); err != nil {
+		return nil, false, err
+	}
 	return &animes[cur], isExitOnQuit, err
 }
 
@@ -70,7 +72,9 @@ func selectAnimeWithState(animes []models.Anime, api *animeapi.API) (*models.Ani
 
 	// Если источник доступен, то заполняем эмбеды
 	if animes[cur].Provider != "" {
-		api.SetAllEmbedLinks(&animes[cur])
+		if err := api.SetAllEmbedLinks(&animes[cur]); err != nil {
+			return nil, false, err
+		}
 	}
 	return &animes[cur], isExitOnQuit, err
 }
@@ -103,7 +107,7 @@ func prepareSavedAnime(animes []models.Anime, api *animeapi.API) ([]models.Anime
 	var animesPrepared []models.Anime
 	for _, anime := range animes {
 		wg.Add(1)
-		go func() {
+		go func(anime models.Anime) {
 			defer wg.Done()
 			err := api.PrepareSavedAnime(&anime)
 			// Если удалось загрузить и новых серий нет, то не выводим
@@ -115,7 +119,7 @@ func prepareSavedAnime(animes []models.Anime, api *animeapi.API) ([]models.Anime
 			defer mu.Unlock()
 			animesPrepared = append(animesPrepared, anime)
 
-		}()
+		}(anime)
 	}
 	wg.Wait()
 

@@ -3,13 +3,14 @@ package animego
 import (
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+
 	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/models"
 	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/providers/animego/parser"
 	httpkit "github.com/OMRIFIJI/anicli-ru/internal/httpkit"
 	"github.com/OMRIFIJI/anicli-ru/internal/logger"
-	"strconv"
-	"strings"
-	"sync"
 )
 
 type AnimeGoClient struct {
@@ -57,10 +58,10 @@ func (a *AnimeGoClient) GetAnimesByTitle(title string) ([]models.Anime, error) {
 
 	for i := 0; i < len(animes); i++ {
 		wg.Add(1)
-		go func() {
+		go func(i int) {
 			defer wg.Done()
 			a.getEpsInfo(&animes[i])
-		}()
+		}(i)
 	}
 	wg.Wait()
 
@@ -81,43 +82,13 @@ func (a *AnimeGoClient) getEpsInfo(anime **models.Anime) {
 		return
 	}
 
-	// Фильмы могут не иметь информации об id их единственного эпизода
-	if (*anime).MediaType == "фильм" {
-		if err := a.getFilmRegionBlock(*anime); err != nil {
-			logger.WarnLog.Printf("Ошибка обработки %s. %s\n", (*anime).Title, err)
-			*anime = nil
-		}
-		return
-	}
-
 	if err := a.getEpIds(*anime); err != nil {
 		logger.WarnLog.Printf("Ошибка обработки %s. %s\n", (*anime).Title, err)
 		*anime = nil
 		return
 	}
 
-	// Временная заглушка, надо бы напрямую брать с сайта
 	(*anime).EpCtx.AiredEpCount = len((*anime).EpCtx.Eps)
-}
-
-func (a *AnimeGoClient) getFilmRegionBlock(anime *models.Anime) error {
-	url := a.urlBuild.animeById(anime.Id)
-	res, err := a.http.Get(url)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-
-	isRegionBlock, err := parser.ParseFilmRegionBlock(res.Body)
-	if err != nil {
-		return err
-	}
-
-	if isRegionBlock {
-		return fmt.Errorf("аниме %s заблокировано на вашей территории", anime.Title)
-	}
-
-	return nil
 }
 
 func (a *AnimeGoClient) getMediaStatus(anime *models.Anime) error {
@@ -131,11 +102,8 @@ func (a *AnimeGoClient) getMediaStatus(anime *models.Anime) error {
 	airedEpCount, totalEpCount, mediaType, err := parser.ParseMediaStatus(res.Body)
 	if mediaType == "фильм" {
 		anime.MediaType = mediaType
-
 		anime.EpCtx.TotalEpCount = 1
-		// Сайт не всегда возвращает Id фильмов. В любом случае он не обязателен для работы с ними.
-		filmEp := models.Episode{Id: -1}
-		anime.EpCtx.Eps = map[int]models.Episode{1: filmEp}
+		anime.EpCtx.AiredEpCount = 1
 		return nil
 	}
 
@@ -151,16 +119,30 @@ func (a *AnimeGoClient) getMediaStatus(anime *models.Anime) error {
 }
 
 func (a *AnimeGoClient) getEpIds(anime *models.Anime) error {
-	url := a.urlBuild.animeById(anime.Id)
+	url := a.urlBuild.animeById(anime.Id, 0)
 	res, err := a.http.Get(url)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
 
-	epIdMap, err := parser.ParseEpIds(res.Body)
+	epIdMap, pageCount, err := parser.ParseEpPage(res.Body)
 	if err != nil {
 		return err
+	}
+	for page := 1; page < pageCount; page++ {
+		res, err := a.http.Get(a.urlBuild.animeById(anime.Id, page))
+		if err != nil {
+			return err
+		}
+		pageIDs, _, parseErr := parser.ParseEpPage(res.Body)
+		res.Body.Close()
+		if parseErr != nil {
+			return parseErr
+		}
+		for number, id := range pageIDs {
+			epIdMap[number] = id
+		}
 	}
 
 	anime.EpCtx.Eps = make(map[int]models.Episode, len(epIdMap))
@@ -178,13 +160,8 @@ func (a *AnimeGoClient) SetAllEmbedLinks(anime *models.Anime) error {
 }
 
 func (a *AnimeGoClient) SetEmbedLinks(anime *models.Anime, ep *models.Episode) error {
-	var url string
-	if anime.MediaType == "фильм" {
-		url = a.urlBuild.animeById(anime.Id)
-	} else {
-		epIdStr := strconv.Itoa(ep.Id)
-		url = a.urlBuild.epById(epIdStr)
-	}
+	epIdStr := strconv.Itoa(ep.Id)
+	url := a.urlBuild.epById(epIdStr)
 
 	res, err := a.http.Get(url)
 	if err != nil {
@@ -212,6 +189,7 @@ func (a *AnimeGoClient) PrepareSavedAnime(anime *models.Anime) error {
 	if err := a.getEpIds(anime); err != nil {
 		return err
 	}
+	anime.EpCtx.AiredEpCount = len(anime.EpCtx.Eps)
 
 	return nil
 }
