@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,17 +21,13 @@ import (
 )
 
 const (
-	Origin       = common.Kodik
-	baseUrl      = "https://kodik.info"
-	headerFields = `--http-header-fields="Referer: https://animego.org","Accept-Language: ru-RU"`
-	caesarShift  = 18
+	Origin      = common.Kodik
+	caesarShift = 18
 )
 
 type Kodik struct {
 	client     *httpkit.HttpClient
 	postClient http.Client
-	baseUrl    string
-	apiPath    string
 }
 
 func NewKodik() *Kodik {
@@ -53,8 +50,6 @@ func NewKodik() *Kodik {
 
 	k := Kodik{
 		client:     client,
-		baseUrl:    baseUrl,
-		apiPath:    baseUrl + "/ftor",
 		postClient: postClient,
 	}
 
@@ -62,7 +57,13 @@ func NewKodik() *Kodik {
 }
 
 func (k *Kodik) GetVideos(embedLink string) (map[int]common.DecodedEmbed, error) {
-	embedLink = "https:" + embedLink
+	embedLink = common.AppendHttp(embedLink)
+	embedURL, err := url.Parse(embedLink)
+	if err != nil || embedURL.Host == "" {
+		return nil, errors.New("некорректная ссылка на плеер kodik")
+	}
+	baseURL := embedURL.Scheme + "://" + embedURL.Host
+
 	res, err := k.client.Get(embedLink)
 	if err != nil {
 		return nil, err
@@ -81,14 +82,15 @@ func (k *Kodik) GetVideos(embedLink string) (map[int]common.DecodedEmbed, error)
 
 	clientApi := httpkit.NewHttpClient(
 		map[string]string{
-			"Origin":  k.baseUrl,
-			"Referer": embedLink,
-			"Accept":  "application/json, text/javascript, */*; q=0.01",
+			"Origin":       baseURL,
+			"Referer":      embedLink,
+			"Accept":       "application/json, text/javascript, */*; q=0.01",
+			"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
 		},
 		httpkit.FromClient(&k.postClient),
 	)
 
-	resApi, err := clientApi.Post(k.apiPath, bytes.NewBuffer(payload))
+	resApi, err := clientApi.Post(baseURL+"/ftor", bytes.NewBuffer(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +107,7 @@ func (k *Kodik) GetVideos(embedLink string) (map[int]common.DecodedEmbed, error)
 		return nil, err
 	}
 
-	links := k.videoDataToLinks(vidData)
+	links := k.videoDataToLinks(vidData, embedLink)
 	if len(links) == 0 {
 		return nil, errors.New("не найдено ни одной ссылки")
 	}
@@ -113,11 +115,11 @@ func (k *Kodik) GetVideos(embedLink string) (map[int]common.DecodedEmbed, error)
 	return links, nil
 }
 
-func (k *Kodik) videoDataToLinks(vidData videoData) map[int]common.DecodedEmbed {
+func (k *Kodik) videoDataToLinks(vidData videoData, embedLink string) map[int]common.DecodedEmbed {
 	links := make(map[int]common.DecodedEmbed)
 
 	mpvOpts := []string{
-		headerFields,
+		fmt.Sprintf(`--http-header-fields="Referer: %s","Accept-Language: ru-RU"`, embedLink),
 	}
 
 	for key, val := range vidData.Links {
@@ -159,38 +161,31 @@ func (k *Kodik) videoDataToLinks(vidData videoData) map[int]common.DecodedEmbed 
 }
 
 func (k *Kodik) getApiPayload(resBody []byte) ([]byte, error) {
-	exp := `var domain = "(.+)";\s+var d_sign = "(.+)";\s+var pd = "(.+)";\s+var pd_sign = "(.+)";\s+var ref = "(.+)";\s+var ref_sign = "(.+)";`
-	re := regexp.MustCompile(exp)
-	match := re.FindStringSubmatch(string(resBody))
+	body := string(resBody)
+	payload := make(url.Values)
+	for _, key := range []string{"domain", "d_sign", "pd", "pd_sign", "ref", "ref_sign"} {
+		re := regexp.MustCompile(`var\s+` + regexp.QuoteMeta(key) + `\s*=\s*["']([^"']*)["']\s*;`)
+		match := re.FindStringSubmatch(body)
+		if match == nil {
+			return nil, errors.New("ответ от kodik не удалось обработать")
+		}
+		payloadKey := key
+		if key == "domain" {
+			payloadKey = "d"
+		}
+		payload.Set(payloadKey, match[1])
+	}
+
+	re := regexp.MustCompile(`(?:videoInfo|vInfo)\.type\s*=\s*['"](.+?)['"]\s*;\s*(?:videoInfo|vInfo)\.hash\s*=\s*['"](.+?)['"]\s*;\s*(?:videoInfo|vInfo)\.id\s*=\s*['"](.+?)['"]`)
+	match := re.FindStringSubmatch(body)
 	if match == nil {
 		return nil, errors.New("ответ от kodik не удалось обработать")
 	}
+	payload.Set("type", match[1])
+	payload.Set("hash", match[2])
+	payload.Set("id", match[3])
 
-	payloadMap := make(map[string]string)
-	payloadMap["d"] = match[1]
-	payloadMap["d_sign"] = match[2]
-	payloadMap["pd"] = match[3]
-	payloadMap["pd_sign"] = match[4]
-	payloadMap["ref"] = match[5]
-	payloadMap["ref_sign"] = match[6]
-
-	exp = `videoInfo\.type\s+=\s+'(.+?)';\s+videoInfo\.hash\s+=\s+'(.+?)';\s+videoInfo\.id\s+=\s+'(.+?)'`
-	re = regexp.MustCompile(exp)
-	match = re.FindStringSubmatch(string(resBody))
-	if match == nil {
-		return nil, errors.New("ответ от kodik не удалось обработать")
-	}
-	payloadMap["type"] = match[1]
-	payloadMap["hash"] = match[2]
-	payloadMap["id"] = match[3]
-
-	var b strings.Builder
-	for key, val := range payloadMap {
-		fmt.Fprintf(&b, "&%s=%s", key, val)
-	}
-	payload := []byte(b.String())
-
-	return payload, nil
+	return []byte(payload.Encode()), nil
 }
 
 // Шифр Цезаря со сдвигом

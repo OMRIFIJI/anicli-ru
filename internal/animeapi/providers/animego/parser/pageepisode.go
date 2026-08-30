@@ -3,15 +3,22 @@ package parser
 import (
 	"encoding/json"
 	"errors"
-	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/models"
+	"html"
 	"io"
+	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/models"
 )
 
 func parseIdToDub(content string) (map[string]string, error) {
 	reEp := regexp.MustCompile(`data-dubbing="(.+?)"[^>]*>\s*<span[^>]*class="video-player-toggle-item-name[^>]*>\s*([^<]+)`)
 	matches := reEp.FindAllStringSubmatch(content, -1)
+	if len(matches) == 0 {
+		reEp = regexp.MustCompile(`data-translation="(.+?)"[^>]*>[\s\S]*?<span[^>]*class="text-truncate"[^>]*>\s*([^<]+)`)
+		matches = reEp.FindAllStringSubmatch(content, -1)
+	}
 
 	idToDub := make(map[string]string)
 	for _, match := range matches {
@@ -30,6 +37,10 @@ func parseIdToDub(content string) (map[string]string, error) {
 func parseIdToLinks(content string) (map[string]map[string]string, error) {
 	reEp := regexp.MustCompile(`data-player="(.+?)"\s*data-provider=".+?"\s*data-provide-dubbing="(.+?)"`)
 	matches := reEp.FindAllStringSubmatch(content, -1)
+	if len(matches) == 0 {
+		reEp = regexp.MustCompile(`data-player="(.+?)"[^>]*data-ptranslation="(.+?)"`)
+		matches = reEp.FindAllStringSubmatch(content, -1)
+	}
 
 	idToLinks := make(map[string]map[string]string)
 	for _, match := range matches {
@@ -41,7 +52,7 @@ func parseIdToLinks(content string) (map[string]map[string]string, error) {
 		}
 
 		dubLink := strings.TrimSpace(match[1])
-		dubLink = strings.ReplaceAll(dubLink, "&amp;", "&")
+		dubLink = html.UnescapeString(dubLink)
 		playerName := netloc(dubLink)
 		idToLinks[id][playerName] = dubLink
 	}
@@ -64,12 +75,13 @@ func ParseEmbedLinks(r io.Reader) (models.EmbedLinks, error) {
 		return nil, err
 	}
 
-	idToDub, err := parseIdToDub(result.Content)
+	content := result.content()
+	idToDub, err := parseIdToDub(content)
 	if err != nil {
 		return nil, err
 	}
 
-	idToLinks, err := parseIdToLinks(result.Content)
+	idToLinks, err := parseIdToLinks(content)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +101,11 @@ func ParseEmbedLinks(r io.Reader) (models.EmbedLinks, error) {
 func netloc(dubLink string) string {
 	playerName, exists := strings.CutPrefix(dubLink, "//")
 	if !exists {
-		return "Неизвестен"
+		u, err := url.Parse(dubLink)
+		if err != nil || u.Hostname() == "" {
+			return "Неизвестен"
+		}
+		return u.Hostname()
 	}
 	endOfPlayerName := strings.Index(playerName, "/")
 	if endOfPlayerName == -1 {

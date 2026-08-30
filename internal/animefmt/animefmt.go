@@ -34,7 +34,10 @@ func WrapAnimeTitlesWatched(animes []models.Anime) []string {
 func EpisodeEntries(epCtx models.EpisodesContext) []string {
 	epEntries := make([]string, epCtx.AiredEpCount)
 	for i := 0; i < epCtx.AiredEpCount; i++ {
-		epEntries[i] = strconv.Itoa(i + 1)
+		epEntries[i] = epCtx.Eps[i+1].Number
+		if epEntries[i] == "" {
+			epEntries[i] = strconv.Itoa(i + 1)
+		}
 	}
 
 	return epEntries
@@ -42,23 +45,31 @@ func EpisodeEntries(epCtx models.EpisodesContext) []string {
 
 // Возвращает строку вида "Серия 'номер текущей' из 'количество доступных'. 'Название аниме'.".
 func PlayerMenuHeader(anime *models.Anime) string {
-	return fmt.Sprintf("Серия %d из %d. %s.", anime.EpCtx.Cur, anime.EpCtx.AiredEpCount, anime.Title)
+	current := strconv.Itoa(anime.EpCtx.Cur)
+	if number := anime.EpCtx.Eps[anime.EpCtx.Cur].Number; number != "" {
+		current = number
+	}
+	return fmt.Sprintf("Серия %s из %d. %s.", current, anime.EpCtx.AiredEpCount, anime.Title)
 }
 
 // Возвращает строку вида "Серия current, lowerDubName. title.".
-// Если dubName начинается со слова озвучка или субтитры, то lowerDubName - 
+// Если dubName начинается со слова озвучка или субтитры, то lowerDubName -
 // dubName с маленькой буквы, в противном случае lowerDubName = dubName.
 func VideoTitle(current int, dubName, title string) string {
-    // Первый символ к нижнему регистру и убрать пробелы
-    r, n := utf8.DecodeRuneInString(strings.TrimSpace(dubName))
-    lowerDubName := string(unicode.ToLower(r)) + dubName[n:]
+	return VideoTitleString(strconv.Itoa(current), dubName, title)
+}
 
-    // Заменить при необходимости
-    if strings.HasPrefix(lowerDubName, "озвучка") || strings.HasPrefix(lowerDubName, "субтитры") {
-        dubName = lowerDubName
-    }
+func VideoTitleString(current, dubName, title string) string {
+	// Первый символ к нижнему регистру и убрать пробелы
+	r, n := utf8.DecodeRuneInString(strings.TrimSpace(dubName))
+	lowerDubName := string(unicode.ToLower(r)) + dubName[n:]
 
-    return fmt.Sprintf("Серия %d, %s. %s.", current, dubName, title)
+	// Заменить при необходимости
+	if strings.HasPrefix(lowerDubName, "озвучка") || strings.HasPrefix(lowerDubName, "субтитры") {
+		dubName = lowerDubName
+	}
+
+	return fmt.Sprintf("Серия %s, %s. %s.", current, dubName, title)
 }
 
 func wrapSeries(title string, available, total int) string {

@@ -1,25 +1,40 @@
 package parser
 
 import (
-	"fmt"
-	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/models"
 	"io"
+	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/models"
 
 	"golang.org/x/net/html"
 )
 
-func parseAnime(n *html.Node, searchPos int, animePageUrl string) *models.Anime {
+func parseAnime(n *html.Node, searchPos int, baseURL *url.URL) *models.Anime {
 	var href, title string
 	for _, attr := range n.Attr {
-		if attr.Key == "href" && strings.HasPrefix(attr.Val, animePageUrl) {
+		if attr.Key == "href" {
 			href = attr.Val
 		}
 		if attr.Key == "title" {
 			title = attr.Val
 		}
 	}
+	if href == "" || title == "" {
+		return nil
+	}
+	hrefURL, err := url.Parse(href)
+	if err != nil {
+		return nil
+	}
+	if hrefURL.IsAbs() && !strings.EqualFold(hrefURL.Hostname(), baseURL.Hostname()) {
+		return nil
+	}
+	if !strings.HasPrefix(hrefURL.Path, "/anime/") {
+		return nil
+	}
+	href = hrefURL.Path
 
 	idInd := strings.LastIndex(href, "-") + 1
 	if idInd <= 0 || idInd >= len(href) {
@@ -51,12 +66,15 @@ func ParseAnimes(r io.Reader, urlBase string) ([]*models.Anime, error) {
 		return nil, err
 	}
 
+	baseURL, err := url.Parse(urlBase)
+	if err != nil {
+		return nil, err
+	}
 	var animeSlice []*models.Anime
-	animePageUrl := fmt.Sprintf("%sanime", urlBase)
 	searchPos := 0
 	for n := range doc.Descendants() {
 		if n.Type == html.ElementNode && n.Data == "a" {
-			anime := parseAnime(n, searchPos, animePageUrl)
+			anime := parseAnime(n, searchPos, baseURL)
 			if anime != nil {
 				animeSlice = append(animeSlice, anime)
 				searchPos++

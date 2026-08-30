@@ -3,14 +3,15 @@ package animeapi
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/models"
 	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/player"
 	"github.com/OMRIFIJI/anicli-ru/internal/animeapi/providers"
 	"github.com/OMRIFIJI/anicli-ru/internal/db"
-	httpkit "github.com/OMRIFIJI/anicli-ru/internal/httpkit"
 	"github.com/OMRIFIJI/anicli-ru/internal/logger"
 )
 
@@ -41,21 +42,17 @@ type animeParser interface {
 }
 
 func GetProvidersState(providers map[string]string) string {
-	dialer := httpkit.NewDialer()
+	client := &http.Client{Timeout: 10 * time.Second}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 
 	var b strings.Builder
 	for key, provider := range providers {
-		key := key
-		provider := provider
-		providerLink := "https://" + provider
-
 		wg.Add(1)
-		go func() {
+		go func(key, provider string) {
 			defer wg.Done()
 
-			if _, err := dialer.Dial(providerLink); err != nil {
+			if !probeProvider(client, key, provider) {
 				mu.Lock()
 				defer mu.Unlock()
 				fmt.Fprintf(&b, "Источник %s - %s не доступен\n", key, provider)
@@ -64,7 +61,7 @@ func GetProvidersState(providers map[string]string) string {
 				defer mu.Unlock()
 				fmt.Fprintf(&b, "Источник %s - %s доступен\n", key, provider)
 			}
-		}()
+		}(key, provider)
 	}
 
 	wg.Wait()
@@ -108,7 +105,7 @@ func (a *API) GetAnimesByTitle(title string) ([]models.Anime, error) {
 
 	for _, client := range a.animeParsers {
 		wg.Add(1)
-		go func() {
+		go func(client animeParser) {
 			defer wg.Done()
 
 			parsedAnimes, err := client.GetAnimesByTitle(title)
@@ -119,7 +116,7 @@ func (a *API) GetAnimesByTitle(title string) ([]models.Anime, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			animes = append(animes, parsedAnimes...)
-		}()
+		}(client)
 	}
 	wg.Wait()
 

@@ -25,6 +25,7 @@ type EpisodesContext struct {
 
 type Episode struct {
 	Id         int
+	Number     string
 	EmbedLinks EmbedLinks
 }
 
